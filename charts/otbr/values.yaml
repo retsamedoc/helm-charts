@@ -4,30 +4,92 @@
 # This chart inherits from our common library chart. You can check the default values/options here:
 # https://github.com/retsamedoc/helm-charts/blob/main/charts/common/values.yaml
 #
-# This is not a zero-config app. A default install does not form a Thread network.
-# hostNetwork is false and no radio is mounted so `helm lint` / `helm template`
-# succeed without a host device. A working border router needs the commented
-# settings below, on the k3s node that has the radio coprocessor.
+# A default install does not form a Thread network. To run one:
+#   1. Set otbr.radio.device (and the baud rate and flow control your radio needs).
+#   2. Enable multus, or set hostNetwork and otbr.infrastructureInterface.
+#   3. Pin the pod to the node with the radio (controllers.main.pod.nodeSelector).
+# The chart then mounts the radio and /dev/net/tun, grants privileges and applies
+# the remaining otbr.* settings. Without otbr.radio.device and multus, only the
+# manual settings further down are used.
 #
-# LAN attachment (pick one: hostNetwork, macvlan, or ipvlan), then uncomment:
-#   controllers.main.pod.hostNetwork: true
-#   NET_ADMIN (and usually NET_RAW), or privileged
-#   persistence.rcp + persistence.tun
-#   OT_RCP_DEVICE and OT_INFRA_IF matching that node
-#   persistence.data enabled
+# Official image: openthread/border-router (Docker Hub). Pin is v2026.12.0.
+# `latest` and `main` float and are not used.
 #
-# Official image: openthread/border-router (Docker Hub). Pin is v2026.09.0
-# (same digest as the `stable` tag). `latest` and `main` float and are not used.
-#
+
+# Automatic setup for a working border router. Enabled by otbr.radio.device.
+otbr:
+  radio:
+    # -- Serial device of the radio coprocessor on the node, e.g. `/dev/ttyUSB0`
+    # or a stable `/dev/serial/by-id/...` path.
+    device: ""
+    # -- UART baud rate. Must match the radio firmware; 460800 and 1000000 are common.
+    baudRate: 1000000
+    # -- Enable hardware (RTS/CTS) flow control. Must match the radio firmware.
+    flowControl: false
+  # -- Backbone interface inside the pod or host. With Multus this defaults to multus.interface.
+  # Required with hostNetwork, e.g. `eth0`.
+  infrastructureInterface: ""
+  # -- Listen for REST API connections on all interfaces so Home Assistant can reach port 8081.
+  # The API has no authentication and exposes the Thread network key.
+  exposeRestApi: true
+  # -- Listen for web UI connections on all interfaces. The UI has no authentication.
+  # When false it is reachable through port-forward.
+  exposeWebUi: false
+  # -- Enable persistence.data to keep the Thread dataset across restarts.
+  persistData: true
+  # -- Apply the upstream forwarding and router advertisement sysctls in a privileged init container.
+  # With hostNetwork these change the node's settings.
+  configureSysctls: true
+
+# Secondary Multus interface on the LAN or VLAN that Thread and Matter devices use.
+# eth0 stays on the cluster CNI and carries the default route, the web UI and the REST API.
+multus:
+  # -- Attach a secondary Multus interface and use it as the OTBR backbone. Requires Multus in the cluster.
+  enabled: false
+  # -- Name of the NetworkAttachmentDefinition. Required for an existing one.
+  # Empty when creating one uses `<release full name>-lan`.
+  name: ""
+  # -- Namespace of the NetworkAttachmentDefinition. Empty uses the release namespace.
+  namespace: ""
+  # -- Name of the secondary interface inside the pod. Max 15 characters.
+  interface: net1
+  # -- Extra routes through the secondary interface, for created and existing networks:
+  # `- {dst: <cidr>, gw: <gateway>}`. `gw` is optional. OTBR advertises the Thread prefix itself,
+  # and router advertisements are learned automatically.
+  # @default -- []
+  routes: []
+
+  # -- Create the NetworkAttachmentDefinition. Leave false to use an existing one.
+  # The settings below are only read when this is true.
+  createNetworkAttachmentDefinition: false
+  # -- Plugin for the generated network: macvlan or ipvlan.
+  type: macvlan
+  # -- Parent interface on the node, e.g. `eth0`. Required when creating the NAD.
+  master: ""
+  # -- 802.1Q VLAN ID (1-4094) to tag on multus.master. 0 uses multus.master as it is.
+  # The chart creates a shared `<master>.<id>` interface on the node with a small DaemonSet.
+  vlanId: 0
+  # -- Plugin mode. Empty uses `bridge` for macvlan and `l2` for ipvlan.
+  mode: ""
+  # -- CNI spec version written to the generated config.
+  cniVersion: "1.0.0"
+  ipam:
+    # -- Optional static IPv4 or IPv6 addresses with prefix length, e.g. `<address>/<prefix>`.
+    # Empty is enough: OTBR uses link-local IPv6 and learns addresses from router advertisements.
+    # @default -- []
+    addresses: []
 
 controllers:
   main:
     strategy: Recreate
 
     pod:
-      # -- Use the node network namespace. One of ipvlan, macvlan, or hostNetwork
-      # is required for a working border router. Default false so the chart renders without a radio.
+      # -- Use the node network namespace. The alternative to `multus`; the two cannot be combined.
+      # Default false so the chart renders without a radio.
       hostNetwork: false
+      # -- Labels of the node that has the radio, e.g. `kubernetes.io/hostname: <node>`.
+      # @default -- {}
+      nodeSelector: {}
       # Pin the pod to the node that owns the RCP. Prefer a USB feature label
       # over a hostname. 10c4:ea60 is a Silicon Labs CP210x (often /dev/ttyUSB0):
       # affinity:
@@ -40,11 +102,8 @@ controllers:
       #               values:
       #                 - "true"
       #
-      # Official docker setup writes forwarding/RA sysctls on the host
-      # (`etc/docker/border-router/setup-host`), not in the container. The common
-      # library can set pod securityContext.sysctls, but these are unsafe and
-      # interface-specific, and k3s will reject them unless the kubelet allowlists
-      # them. Prefer the host script. Do not enable this block for CI.
+      # Prefer otbr.configureSysctls. These sysctls are unsafe and interface-specific,
+      # and k3s rejects them unless the kubelet allowlists them.
       # securityContext:
       #   sysctls:
       #     - name: net.ipv4.ip_forward
@@ -60,7 +119,7 @@ controllers:
           # -- image pull policy
           pullPolicy: IfNotPresent
           # -- image tag
-          tag: "v2026.09.0"
+          tag: "v2026.12.0"
 
         # -- environment variables.
         # @default -- See below
@@ -68,6 +127,7 @@ controllers:
           # -- Set the container timezone
           TZ: UTC
 
+          # Values set here take precedence over the ones generated from `otbr`.
           # Radio URL. The path must match persistence.rcp. Image default if unset:
           # spinel+hdlc+uart:///dev/ttyACM0?uart-baudrate=1000000
           # Silicon Labs CP210x sticks usually enumerate as /dev/ttyUSB0.
@@ -85,18 +145,19 @@ controllers:
 
           # OT_LOG_LEVEL: "7"
 
-          # Web UI. Image defaults bind 127.0.0.1:8080, so port-forward works and a
-          # ClusterIP Service does not. Set 0.0.0.0 to publish on the node with hostNetwork.
+          # REST API on 8081. This is the endpoint Home Assistant uses.
+          # The image binds 127.0.0.1; 0.0.0.0 accepts connections from outside the pod.
+          # OT_REST_LISTEN_ADDR: "0.0.0.0"
+          # OT_REST_LISTEN_PORT: "8081"
+
+          # Web UI on 8080. The image binds 127.0.0.1, so only port-forward works.
+          # Its topology view calls the REST API on the same host, so expose both.
           # OT_WEB_LISTEN_ADDR: "0.0.0.0"
           # OT_WEB_LISTEN_PORT: "8080"
 
-          # REST API. The web UI topology client calls this host on port 8081.
-          # OT_REST_LISTEN_ADDR: "127.0.0.1"
-          # OT_REST_LISTEN_PORT: "8081"
-
         # Official `docker run` uses --cap-add=NET_ADMIN and --device for the RCP and
-        # /dev/net/tun. Privileged is a fallback when the runtime will not grant those
-        # device nodes. Leave commented until the radio is attached; do not enable for CI.
+        # /dev/net/tun. Kubernetes generally needs privileged to open hostPath devices.
+        # The automatic setup applies this block when securityContext is unset.
         # securityContext:
         #   privileged: true
         #   capabilities:
@@ -105,7 +166,8 @@ controllers:
         #       - NET_RAW
 
 # -- Configures service settings for the chart.
-# Unused in the supported hostNetwork mode; kept for non-hostNetwork experiments.
+# Carries only the web UI and REST API. With Multus, Home Assistant in the cluster
+# connects to port 8081 of this Service.
 # @default -- See values.yaml
 service:
   main:
@@ -124,6 +186,7 @@ persistence:
   # Thread dataset. The image does `mkdir -p /data/thread` and symlinks
   # /var/lib/thread -> /data/thread. Mount the volume at /data (official docker
   # bind is /var/lib/otbr:/data). Disabled by default so install does not require storage.
+  # The automatic setup enables it unless otbr.persistData is false.
   data:
     enabled: false
     type: persistentVolumeClaim

@@ -9,5 +9,7 @@ global:
 {{- end -}}
 {{- $_ := mergeOverwrite .Values (include "app-template.hardcodedValues" . | fromYaml) -}}
 
+{{- include "otbr.apply" . }}
+
 {{/* Render the templates */}}
-{{- include "retsamedoc.common.loader.generate" . -}}
+{{ include "retsamedoc.common.loader.generate" . }}

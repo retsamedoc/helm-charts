@@ -1,0 +1,150 @@
+questions:
+  - variable: otbr.radio.device
+    label: "Radio device"
+    description: "Serial device on the node, such as /dev/ttyUSB0, /dev/ttyACM0 or a /dev/serial/by-id/... path. Setting it also grants the pod the privileges OTBR needs."
+    type: string
+    default: ""
+    group: "Radio and placement"
+  - variable: otbr.radio.baudRate
+    label: "Baud rate"
+    description: "Must match the radio firmware. 460800 and 1000000 are common."
+    type: int
+    min: 1
+    required: true
+    default: 1000000
+    group: "Radio and placement"
+  - variable: otbr.radio.flowControl
+    label: "Hardware flow control"
+    description: "Enable if the radio firmware was built with RTS/CTS flow control."
+    type: boolean
+    default: false
+    group: "Radio and placement"
+  - variable: controllers.main.pod.nodeSelector
+    label: "Node selector"
+    description: "Label key and value of the node that has the radio, such as kubernetes.io/hostname and the node name."
+    type: "map[string]"
+    default: {}
+    group: "Radio and placement"
+
+  - variable: multus.enabled
+    label: "Attach a Multus network"
+    description: "Adds a secondary interface on the LAN or VLAN used by Thread and Matter. Requires Multus. The pod keeps eth0 on the cluster network."
+    type: boolean
+    default: false
+    group: "Network"
+    show_subquestion_if: true
+    subquestions:
+      - variable: multus.name
+        label: "NetworkAttachmentDefinition name"
+        description: "Required for an existing definition. Leave empty to name a new one after the release."
+        type: string
+        default: ""
+      - variable: multus.namespace
+        label: "NetworkAttachmentDefinition namespace"
+        description: "Leave empty to use the release namespace."
+        type: string
+        default: ""
+      - variable: multus.interface
+        label: "Pod interface name"
+        description: "OTBR uses this interface as its backbone."
+        type: string
+        required: true
+        max_length: 15
+        default: net1
+
+  - variable: multus.createNetworkAttachmentDefinition
+    label: "Create the NetworkAttachmentDefinition"
+    description: "Off uses an existing one. Creating it needs the Multus CRD and the matching CNI plugin on the node."
+    type: boolean
+    default: false
+    group: "Network"
+    show_if: "multus.enabled=true"
+    show_subquestion_if: true
+    subquestions:
+      - variable: multus.master
+        label: "Parent interface on the node"
+        description: "Host NIC, such as eth0."
+        type: string
+        required: true
+        max_length: 15
+        default: ""
+      - variable: multus.vlanId
+        label: "VLAN ID"
+        description: "802.1Q ID (1-4094) carried tagged on the parent interface. The chart creates that VLAN interface on the node. Use 0 if the parent interface is already on the right network."
+        type: int
+        min: 0
+        max: 4094
+        default: 0
+      - variable: multus.type
+        label: "CNI plugin"
+        type: enum
+        options: [macvlan, ipvlan]
+        default: macvlan
+      - variable: multus.ipam.addresses
+        label: "Static addresses"
+        description: "Optional IPv4 or IPv6 addresses in <address>/<prefix> form. OTBR works without any."
+        type: "array[string]"
+        default: []
+
+  - variable: controllers.main.pod.hostNetwork
+    label: "Use host networking"
+    description: "Runs OTBR directly in the node's network. OTBR needs either this or Multus."
+    type: boolean
+    default: false
+    group: "Network"
+    show_if: "multus.enabled=false"
+    show_subquestion_if: true
+    subquestions:
+      - variable: otbr.infrastructureInterface
+        label: "Backbone interface on the node"
+        description: "Host interface on the Thread and Matter LAN, such as eth0 or eth0.<vlan>."
+        type: string
+        max_length: 15
+        default: ""
+
+  - variable: otbr.exposeRestApi
+    label: "Allow remote access to the REST API"
+    description: "Needed for Home Assistant, which connects to port 8081. The API has no authentication and exposes the Thread network key."
+    type: boolean
+    default: true
+    group: "Access"
+  - variable: otbr.exposeWebUi
+    label: "Allow remote access to the web UI"
+    description: "The web UI on port 8080 has no authentication. When off, use port-forward."
+    type: boolean
+    default: false
+    group: "Access"
+
+  - variable: otbr.persistData
+    label: "Persist the Thread dataset"
+    description: "Without it, a pod restart loses the Thread network settings."
+    type: boolean
+    default: true
+    group: "Storage"
+    show_subquestion_if: true
+    subquestions:
+      - variable: persistence.data.size
+        label: "Volume size"
+        type: string
+        default: 1Gi
+      - variable: persistence.data.storageClass
+        label: "StorageClass"
+        description: "Leave empty to use the cluster default. Cannot be changed after creation."
+        type: storageclass
+        default: ""
+      - variable: persistence.data.retain
+        label: "Keep PVC on uninstall"
+        type: boolean
+        default: false
+
+  - variable: otbr.configureSysctls
+    label: "Configure network sysctls"
+    description: "Applies the IPv4/IPv6 forwarding and router advertisement settings OTBR needs. With host networking this changes the node's settings."
+    type: boolean
+    default: true
+    group: "Advanced"
+  - variable: controllers.main.containers.main.env.TZ
+    label: "Timezone"
+    type: string
+    default: UTC
+    group: "Advanced"
