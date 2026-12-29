@@ -1,0 +1,142 @@
+questions:
+  - variable: controllers.main.pod.nodeSelector
+    label: "Node selector"
+    description: "Label key and value that identify the node attached to the speaker VLAN. Without it the pod can start on any node."
+    type: "map[string]"
+    default: {}
+    group: "Scheduling"
+
+  - variable: multus.enabled
+    label: "Attach a Multus network"
+    description: "Adds a secondary interface so speakers reach Music Assistant directly. Requires Multus to be installed. eth0 stays on the cluster network."
+    type: boolean
+    default: false
+    group: "Speaker network"
+    show_subquestion_if: true
+    subquestions:
+      - variable: multus.name
+        label: "NetworkAttachmentDefinition name"
+        description: "Name of an existing NetworkAttachmentDefinition, or of the one to create."
+        type: string
+        required: true
+        default: ""
+      - variable: multus.namespace
+        label: "NetworkAttachmentDefinition namespace"
+        description: "Leave empty to use the release namespace."
+        type: string
+        default: ""
+      - variable: multus.interface
+        label: "Pod interface name"
+        type: string
+        required: true
+        max_length: 15
+        default: net1
+
+  - variable: multus.createNetworkAttachmentDefinition
+    label: "Create the NetworkAttachmentDefinition"
+    description: "Off uses an existing one. Creating it needs the Multus CRD and the macvlan and static CNI plugins on the node."
+    type: boolean
+    default: false
+    group: "Speaker network"
+    show_if: "multus.enabled=true"
+    show_subquestion_if: true
+    subquestions:
+      - variable: multus.master
+        label: "Parent interface on the node"
+        description: "Host interface that carries the speaker VLAN, such as <nic>.<vlan>."
+        type: string
+        required: true
+        default: ""
+      - variable: multus.mode
+        label: "macvlan mode"
+        type: enum
+        options: [bridge, private, vepa, passthru]
+        default: bridge
+      - variable: multus.ipam.address
+        label: "Static IPv4 address and prefix"
+        description: "Format <address>/<prefix>. Exclude this address from DHCP."
+        type: string
+        required: true
+        default: ""
+      - variable: multus.ipam.gateway
+        label: "Gateway"
+        description: "Optional. Recorded in the IPAM config; it adds no route on its own and traffic on the same subnet does not need it."
+        type: string
+        default: ""
+
+  - variable: persistence.data.enabled
+    label: "Persist /data"
+    description: "Keeps settings, the library and the cache."
+    type: boolean
+    default: true
+    group: "Storage"
+    show_subquestion_if: true
+    subquestions:
+      - variable: existingDataClaim
+        label: "Existing PVC"
+        description: "Leave empty to create a new PVC. When set, the size, access mode and StorageClass below are ignored."
+        type: pvc
+        default: ""
+      - variable: persistence.data.size
+        label: "Volume size"
+        type: string
+        default: 5Gi
+      - variable: persistence.data.storageClass
+        label: "StorageClass"
+        description: "Leave empty to use the cluster default. Cannot be changed after creation."
+        type: storageclass
+        default: ""
+      - variable: persistence.data.accessMode
+        label: "Access mode"
+        type: enum
+        options: [ReadWriteOnce, ReadWriteMany, ReadWriteOncePod]
+        default: ReadWriteOnce
+      - variable: persistence.data.retain
+        label: "Keep PVC on uninstall"
+        type: boolean
+        default: true
+
+  - variable: ingress.main.enabled
+    label: "Enable Ingress for the web UI"
+    description: "For management only. Speaker discovery and audio streams do not pass through Ingress."
+    type: boolean
+    default: false
+    group: "Web UI"
+    show_subquestion_if: true
+    subquestions:
+      - variable: ingress.main.hosts.0.host
+        label: "Hostname"
+        type: hostname
+        required: true
+        default: ""
+      - variable: ingress.main.className
+        label: "Ingress class"
+        type: string
+        default: traefik
+      - variable: ingress.main.tls.0.secretName
+        label: "TLS secret name"
+        description: "Leave empty for plain HTTP."
+        type: string
+        default: ""
+      - variable: ingress.main.annotations
+        label: "Annotations"
+        type: "map[string]"
+        default: {}
+
+  - variable: controllers.main.containers.main.env.LOG_LEVEL
+    label: "Log level"
+    type: enum
+    options: [critical, error, warning, info, debug]
+    default: info
+    group: "General"
+  - variable: controllers.main.containers.main.env.TZ
+    label: "Timezone"
+    type: string
+    default: UTC
+    group: "General"
+  - variable: controllers.main.containers.main.resources.requests.memory
+    label: "Memory request"
+    description: "Music Assistant needs at least 2 GB."
+    type: string
+    default: 2Gi
+    group: "General"

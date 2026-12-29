@@ -1,0 +1,27 @@
+# Chart-testing install. The test cluster has no Multus and no labeled node.
+# Persistence is off so no StorageClass is needed. Lowering the memory request
+# avoids tying up 2Gi on a CI runner.
+multus:
+  enabled: false
+controllers:
+  main:
+    pod:
+      hostNetwork: false
+      nodeSelector: {}
+    containers:
+      main:
+        env:
+          TZ: UTC
+          LOG_LEVEL: info
+        resources:
+          requests:
+            memory: 512Mi
+persistence:
+  data:
+    enabled: false
+ingress:
+  main:
+    enabled: false
+route:
+  main:
+    enabled: false
