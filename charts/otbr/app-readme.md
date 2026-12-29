@@ -1,7 +1,9 @@
 # OpenThread Border Router
 
-OpenThread Border Router (OTBR) joins a Thread radio coprocessor to the k3s node's infrastructure network (IPv6 routing, DNS-SD, NAT64, commissioning).
+OpenThread Border Router (OTBR) joins a Thread radio coprocessor to a LAN or VLAN and provides IPv6 routing, DNS-SD, NAT64 and commissioning.
 
-This is not a zero-config app. A stock pod network and ClusterIP Service will not form a Thread network. The pod must sit on the infrastructure LAN via ipvlan, macvlan, or hostNetwork, plus `NET_ADMIN`, `/dev/net/tun`, and a serial device such as `/dev/ttyACM0`. Set `OT_INFRA_IF` to that backbone interface (often `eth0` on a wired k3s node; the image default is `wlan0`).
+OTBR needs a serial radio such as `/dev/ttyACM0` and direct Layer 2 access to the network used by Matter controllers. Set `otbr.radio.device`, attach that network with `multus` or `hostNetwork`, and pin the pod to the node that has the radio. The chart then configures devices, privileges, sysctls and storage. A default install has no radio and will not form a Thread network.
 
-Primary targets: k3s + Rancher. See the chart README for the required values.
+Connect Home Assistant to the REST API on port **8081**, for example `http://<release>.<namespace>.svc.cluster.local:8081` when using Multus or `http://<node-ip>:8081` with `hostNetwork`.
+
+Primary targets: k3s + Rancher. See the chart README for examples.

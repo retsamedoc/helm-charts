@@ -4,8 +4,8 @@ name: otbr
 description: OpenThread Border Router (OTBR) connects a Thread network to the host infrastructure network
 home: https://github.com/retsamedoc/helm-charts/tree/main/charts/otbr
 icon: https://retsamedoc.github.io/helm-charts/logos/otbr.png
-version: 26.9.0
-appVersion: "v2026.09.0"
+version: 26.12.0
+appVersion: "v2026.12.0"
 kubeVersion: ">=1.31.0-0"
 
 keywords:
@@ -38,5 +38,13 @@ annotations:
     fingerprint: 40D16531ADC81528315B65664C77EFEB7F669F40
     url: https://retsamedoc.github.io/helm-charts/pgp-public-key.asc
   artifacthub.io/changes: |-
+    - kind: changed
+      description: Update openthread/border-router to v2026.12.0 (REST API 0.6.0)
     - kind: added
-      description: Initial chart
+      description: Setting otbr.radio.device now configures the radio, /dev/net/tun, privileges, sysctls, storage and REST access automatically
+    - kind: added
+      description: Add Multus attachment settings, including macvlan/ipvlan network creation, VLAN tagging and extra routes
+    - kind: added
+      description: Add Rancher install questions
+    - kind: changed
+      description: Document that Home Assistant connects to the REST API on port 8081

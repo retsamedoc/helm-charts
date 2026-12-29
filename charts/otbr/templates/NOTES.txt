@@ -1,30 +1,62 @@
-OpenThread Border Router is not reachable as a normal ClusterIP app.
+{{- include "retsamedoc.common.loader.init" . -}}
+{{- if not .Values.global.nameOverride -}}
+{{- $_ := set .Values.global "nameOverride" .Release.Name -}}
+{{- end -}}
+{{- $o := .Values.otbr | default dict -}}
+{{- $m := .Values.multus | default dict -}}
+{{- $auto := or (dig "radio" "device" "" $o) $m.enabled -}}
+{{- $controller := get (.Values.controllers | default dict) "main" | default dict -}}
+{{- $hostNetwork := eq (include "retsamedoc.common.lib.pod.getOption" (dict "ctx" (dict "rootContext" . "controllerObject" $controller) "option" "hostNetwork" "default" false)) "true" -}}
+{{- $env := dig "containers" "main" "env" (dict) $controller -}}
+{{- if not (kindIs "map" $env) }}{{ $env = dict }}{{ end -}}
+{{- $rest := get $env "OT_REST_LISTEN_ADDR" | default (ternary "0.0.0.0" "127.0.0.1" ((and (not (empty $auto)) (not (empty $o.exposeRestApi))))) | toString -}}
+{{- $web := get $env "OT_WEB_LISTEN_ADDR" | default (ternary "0.0.0.0" "127.0.0.1" ((and (not (empty $auto)) (not (empty $o.exposeWebUi))))) | toString -}}
+{{- $restPort := dig "service" "main" "ports" "rest" "port" 8081 (.Values | mustToJson | mustFromJson) -}}
+{{- $webPort := dig "service" "main" "ports" "web" "port" 8080 (.Values | mustToJson | mustFromJson) -}}
+{{- $restPort = int $restPort -}}{{- $webPort = int $webPort -}}
+{{- if $hostNetwork -}}
+{{- $restPort = get $env "OT_REST_LISTEN_PORT" | default "8081" | int -}}
+{{- $webPort = get $env "OT_WEB_LISTEN_PORT" | default "8080" | int -}}
+{{- end -}}
+{{- $host := printf "%s.%s.svc.cluster.local" (include "retsamedoc.common.lib.chart.names.fullname" . | lower) .Release.Namespace -}}
+{{- if $hostNetwork }}{{ $host = "<node-ip>" }}{{ end -}}
+{{- if eq (toString $rest) "0.0.0.0" -}}
+{{- $restURL := printf "http://%s:%v" $host $restPort }}
+Home Assistant connects to the REST API. Enter this URL in its OpenThread Border Router integration:
 
-{{- $hostNetwork := false }}
-{{- with (index .Values.controllers "main") }}
-{{- if and .pod .pod.hostNetwork }}
-{{- $hostNetwork = true }}
-{{- end }}
-{{- end }}
-
-{{- if $hostNetwork }}
-
-hostNetwork is enabled. The Service is not the supported path.
-The web UI listens on 8080 inside the node network namespace.
-The image binds 127.0.0.1 unless OT_WEB_LISTEN_ADDR=0.0.0.0.
-
-  On the node (default bind):  http://127.0.0.1:8080
-  From the LAN (after 0.0.0.0): http://<node-ip>:8080
-  REST API (web UI topology):   port 8081 on that same host
+  {{ $restURL }}
+  curl -sS {{ $restURL }}/node/ba-id
 {{- else }}
 
-hostNetwork is false. This install will not form a Thread network.
-The web process binds 127.0.0.1:8080 by default, so port-forward works and the Service does not
-until you set OT_WEB_LISTEN_ADDR=0.0.0.0.
+Home Assistant connects to the REST API on port {{ $restPort }}.
+The REST API listens on {{ $rest }}. If Home Assistant runs outside this network namespace,
+set controllers.main.containers.main.env.OT_REST_LISTEN_ADDR=0.0.0.0 and use:
 
-  export POD_NAME=$(kubectl get pods --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/instance={{ .Release.Name }}" -o jsonpath="{.items[0].metadata.name}")
-  kubectl -n {{ .Release.Namespace }} port-forward "$POD_NAME" 8080:8080 8081:8081
+  http://{{ $host }}:{{ $restPort }}
+{{- end }}
+{{- if eq $web "0.0.0.0" }}
+
+Web UI: http://{{ $host }}:{{ $webPort }}
+{{- else }}
+
+Web UI (local access only):
+  export POD_NAME=$(kubectl get pods --namespace {{ .Release.Namespace }} -l "app.kubernetes.io/instance={{ .Release.Name }},app.kubernetes.io/controller=main" -o jsonpath="{.items[0].metadata.name}")
+  kubectl -n {{ .Release.Namespace }} port-forward "$POD_NAME" 8080:{{ get $env "OT_WEB_LISTEN_PORT" | default "8080" | int }} 8081:{{ get $env "OT_REST_LISTEN_PORT" | default "8081" | int }}
   echo "Open http://127.0.0.1:8080"
+{{- end }}
+{{- if $m.enabled }}
 
-To run a border router, enable hostNetwork, NET_ADMIN, the RCP and /dev/net/tun mounts, OT_RCP_DEVICE, and OT_INFRA_IF. See README_CONFIG.
+OTBR uses Multus interface {{ $m.interface }} as its backbone. Inspect its IPv6 addresses and routes:
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "retsamedoc.common.lib.chart.names.fullname" . | lower }} -- sh -c 'ip -6 addr show dev {{ $m.interface }}; ip -6 route show'
+{{- with $m.vlanId }}
+{{- if $m.createNetworkAttachmentDefinition }}
+
+VLAN {{ int . }} is prepared on the node by daemonset/{{ printf "%s-vlan" (include "retsamedoc.common.lib.chart.names.fullname" $ | lower | trunc 58 | trimSuffix "-") }}.
+{{- end }}
+{{- end }}
+{{- else if not $auto }}
+
+To run a border router, set otbr.radio.device and either enable multus or use hostNetwork with
+otbr.infrastructureInterface. See the chart README.
 {{- end }}
