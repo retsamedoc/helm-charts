@@ -1,0 +1,236 @@
+#
+# IMPORTANT NOTE
+#
+# This chart inherits from our common library chart. You can check the default values/options here:
+# https://github.com/retsamedoc/helm-charts/blob/main/charts/common/values.yaml
+#
+# Cluster-specific settings (node label, VLAN interface, addresses, StorageClass)
+# have no defaults. For LAN speakers, enable `multus` and pin the pod with
+# `controllers.main.pod.nodeSelector`.
+#
+# Music Assistant has no environment variables for its bind or advertised
+# address. Set those in the web UI after the first start (see the README).
+#
+
+# Secondary Multus interface for direct Layer 2 access to speakers.
+# eth0 stays on the cluster CNI (Flannel on k3s) and keeps the default route.
+multus:
+  # -- Attach a secondary Multus interface to the pod. Requires Multus in the cluster.
+  enabled: false
+  # -- Name of the NetworkAttachmentDefinition. Required when Multus is enabled.
+  name: ""
+  # -- Namespace of the NetworkAttachmentDefinition. Empty uses the release namespace.
+  # A namespace other than the release namespace requires Multus to allow it.
+  namespace: ""
+  # -- Name of the secondary interface inside the pod. Max 15 characters.
+  # Avoid prefixes such as cni, veth or docker: Music Assistant skips those for mDNS.
+  interface: net1
+
+  # -- Create the NetworkAttachmentDefinition. Leave false to use an existing one.
+  # Needs the Multus CRD (k8s.cni.cncf.io/v1) and the macvlan and static CNI plugins on the node.
+  # The settings below are only read when this is true.
+  createNetworkAttachmentDefinition: false
+  # -- Parent interface on the node for macvlan, e.g. `<nic>.<vlan>`. Required when creating the NAD.
+  master: ""
+  # -- macvlan mode: bridge, private, vepa or passthru.
+  mode: bridge
+  # -- CNI spec version written to the generated config.
+  cniVersion: "0.3.1"
+  ipam:
+    # -- Static IPv4 address with prefix length, e.g. `<address>/<prefix>`.
+    # Exclude it from DHCP. Required when creating the NAD.
+    address: ""
+    # -- Gateway recorded for the address in the static IPAM config.
+    # The static plugin adds no route by itself; use `routes` to send traffic through a gateway.
+    gateway: ""
+    # -- Extra IPv4 routes through the secondary interface, in CNI form:
+    # `- {dst: <cidr>, gw: <gateway>}`. `gw` is optional.
+    # @default -- []
+    routes: []
+
+controllers:
+  main:
+    # -- Number of pods. Keep 1. With Multus enabled, more than 1 is rejected.
+    replicas: 1
+    # -- Deployment strategy. Recreate stops the old pod before the new one takes its static IP and PVC.
+    strategy: Recreate
+
+    pod:
+      # -- Use the node network namespace. Keep false; Multus requires false.
+      hostNetwork: false
+
+      # -- Labels of the node whose NIC carries the speaker VLAN, e.g. `<label-key>: <label-value>`.
+      # Set this whenever Multus is enabled so the pod cannot land on another node.
+      # @default -- {}
+      nodeSelector: {}
+      # -- Tolerations, needed only if that node is tainted.
+      # @default -- []
+      tolerations: []
+      # -- Affinity rules for additional placement constraints.
+      # @default -- {}
+      affinity: {}
+
+      # -- Seconds given to Music Assistant to stop playback and close its database.
+      terminationGracePeriodSeconds: 60
+
+    containers:
+      main:
+        image:
+          # -- image repository
+          repository: ghcr.io/music-assistant/server
+          # -- image tag. Matches Chart.yaml appVersion.
+          tag: "2.11.3"
+          # -- image pull policy
+          pullPolicy: IfNotPresent
+
+        # -- environment variables.
+        # @default -- See below
+        env:
+          # -- Set the container timezone
+          TZ: UTC
+          # -- Logging level: critical, error, warning, info, debug
+          LOG_LEVEL: info
+
+        # -- Container resources. Upstream requires at least 2 GB RAM and recommends 4 GB+.
+        # No CPU limit is set, so audio processing is not throttled.
+        # @default -- See values.yaml
+        resources:
+          requests:
+            memory: 2Gi
+          limits: {}
+            # memory: 4Gi
+
+        # -- Health probes against the unauthenticated `/info` endpoint.
+        # Update `port` if you change the web server port inside Music Assistant.
+        # @default -- See values.yaml
+        probes:
+          # Allows 10 minutes for first start and database migrations.
+          startup:
+            enabled: true
+            type: HTTP
+            path: /info
+            port: 8095
+            spec:
+              initialDelaySeconds: 10
+              periodSeconds: 10
+              timeoutSeconds: 5
+              failureThreshold: 60
+          # Tolerates about 2 minutes of stalls during heavy analysis or syncs.
+          liveness:
+            enabled: true
+            type: HTTP
+            path: /info
+            port: 8095
+            spec:
+              periodSeconds: 20
+              timeoutSeconds: 10
+              failureThreshold: 6
+          readiness:
+            enabled: true
+            type: HTTP
+            path: /info
+            port: 8095
+            spec:
+              periodSeconds: 10
+              timeoutSeconds: 5
+              failureThreshold: 3
+
+# -- ClusterIP Service for in-cluster clients such as Home Assistant and for Ingress.
+# Speakers on the VLAN connect straight to the secondary interface and do not use this Service.
+# @default -- See values.yaml
+service:
+  main:
+    controller: main
+    type: ClusterIP
+    ports:
+      http:
+        primary: true
+        port: 8095
+      # Stream server for in-cluster clients only.
+      stream:
+        port: 8097
+
+ingress:
+  # -- Ingress for the web UI only. It carries no discovery or audio traffic.
+  # `hosts[0].host` is required when enabled. A `tls` entry with empty `hosts` reuses the
+  # Ingress hosts; a wholly empty entry is ignored. Set `secretName`, or set `hosts` alone
+  # to use Traefik's default certificate.
+  # @default -- See values.yaml
+  main:
+    enabled: false
+    className: traefik
+    annotations: {}
+    hosts:
+      - host: ""
+        paths:
+          - path: /
+            pathType: Prefix
+            service:
+              identifier: main
+              port: http
+    # The placeholder entry lets the Rancher form fill in the secret.
+    tls:
+      - hosts: []
+        secretName: ""
+
+route:
+  # -- Gateway API HTTPRoute alternative to Ingress. Needs Gateway API CRDs and an existing Gateway.
+  # TLS is configured on the Gateway listener.
+  # @default -- See values.yaml
+  main:
+    enabled: false
+    kind: HTTPRoute
+    parentRefs: []
+      # - name: <gateway>
+      #   namespace: <gateway-namespace>
+    hostnames: []
+    rules:
+      - matches:
+          - path:
+              type: PathPrefix
+              value: /
+        backendRefs:
+          - identifier: main
+            port: http
+
+# -- Name of an existing PVC in this namespace to mount at `/data` instead of creating one.
+# Replaces `persistence.data` creation settings. Kept outside `persistence` because the
+# common schema rejects `existingClaim` next to the default size and access mode.
+existingDataClaim: ""
+
+# -- Persistent storage. The image keeps settings, library and cache in `/data`.
+# @default -- See values.yaml
+persistence:
+  # -- `/data` volume. Its name is fixed to the release full name so adding volumes later does not replace it.
+  # @default -- See values.yaml
+  data:
+    # -- Set false for disposable storage.
+    enabled: true
+    type: persistentVolumeClaim
+    # -- PVC access mode. Immutable after creation.
+    accessMode: ReadWriteOnce
+    # -- PVC size. The cache also lives here, so increase it for large libraries.
+    size: 5Gi
+    # -- StorageClass. Empty uses the cluster default; "-" disables dynamic provisioning. Immutable after creation.
+    storageClass: ""
+    # -- Keep the PVC when the release is uninstalled or persistence is disabled.
+    retain: true
+    globalMounts:
+      - path: /data
+
+  # Optional music, mounted read-only under /media. Music Assistant finds it automatically.
+  # music:
+  #   enabled: true
+  #   type: persistentVolumeClaim
+  #   existingClaim: <music-pvc>
+  #   globalMounts:
+  #     - path: /media/music
+  #       readOnly: true
+  # music-nfs:
+  #   enabled: true
+  #   type: nfs
+  #   server: <nfs-server>
+  #   path: <export-path>
+  #   globalMounts:
+  #     - path: /media/music
+  #       readOnly: true

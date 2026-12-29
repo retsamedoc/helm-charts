@@ -1,0 +1,48 @@
+{{- $m := .Values.multus | default dict -}}
+{{- $pod := dig "main" "pod" dict (.Values.controllers | default dict) | default dict -}}
+{{- $ns := .Release.Namespace -}}
+{{- $addr := "<static-ip>" -}}
+{{- if and $m.createNetworkAttachmentDefinition (dig "ipam" "address" "" $m) -}}
+{{- $addr = first (splitList "/" $m.ipam.address) -}}
+{{- end -}}
+{{- $ing := dig "main" dict (.Values.ingress | default dict) | default dict -}}
+{{- $rt := dig "main" dict (.Values.route | default dict) | default dict -}}
+Web UI (cluster network, eth0):
+{{- if and $ing.enabled $ing.hosts }}
+  Ingress: http(s)://{{ (first $ing.hosts).host }}
+{{- end }}
+{{- if and $rt.enabled $rt.hostnames }}
+  HTTPRoute: http(s)://{{ first $rt.hostnames }}
+{{- end }}
+
+  export POD_NAME=$(kubectl get pods --namespace {{ $ns }} -l "app.kubernetes.io/instance={{ .Release.Name }}" -o jsonpath="{.items[0].metadata.name}")
+  kubectl -n {{ $ns }} port-forward "$POD_NAME" 8095:8095
+  echo "Open http://127.0.0.1:8095"
+{{- if $m.enabled }}
+
+Speaker network:
+  Multus attachment: {{ include "music-assistant.multus.network" . }}
+  Speakers connect directly to {{ $addr }} on {{ $m.interface }}.
+{{- if not (or $pod.nodeSelector $pod.affinity (dig "nodeSelector" dict (.Values.defaultPodOptions | default dict))) }}
+
+  WARNING: no nodeSelector or affinity is set. Pin the pod to the node that
+  carries the speaker VLAN.
+{{- end }}
+
+  Check both interfaces:
+  kubectl -n {{ $ns }} get pod "$POD_NAME" -o jsonpath='{.metadata.annotations.k8s\.v1\.cni\.cncf\.io/network-status}'
+  kubectl -n {{ $ns }} exec "$POD_NAME" -- ls /sys/class/net
+
+  After the first start, open Settings > System > Network in Music Assistant:
+    Local network Internal URL: http://{{ $addr }}:8095
+    Audio streaming Published IP address (advanced): {{ $addr }}
+{{- else }}
+{{- if $pod.hostNetwork }}
+
+hostNetwork is enabled. Open http://<node-ip>:8095.
+{{- else }}
+
+Multus is disabled. This pod has only its cluster interface, so LAN speakers
+will not be discovered. Enable multus for a direct connection to speakers.
+{{- end }}
+{{- end }}
