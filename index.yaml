@@ -469,6 +469,55 @@ entries:
   otbr:
   - annotations:
       artifacthub.io/changes: |-
+        - kind: changed
+          description: Update openthread/border-router to v2026.12.0 (REST API 0.6.0)
+        - kind: added
+          description: Setting otbr.radio.device now configures the radio, /dev/net/tun, privileges, sysctls, storage and REST access automatically
+        - kind: added
+          description: Add Multus attachment settings, including macvlan/ipvlan network creation, VLAN tagging and extra routes
+        - kind: added
+          description: Add Rancher install questions
+        - kind: changed
+          description: Document that Home Assistant connects to the REST API on port 8081
+      artifacthub.io/links: |
+        - name: Chart Source
+          url: https://github.com/retsamedoc/helm-charts/tree/main/charts/otbr
+        - name: Common library
+          url: https://github.com/retsamedoc/helm-charts/tree/main/charts/common
+      artifacthub.io/signKey: |
+        fingerprint: 40D16531ADC81528315B65664C77EFEB7F669F40
+        url: https://retsamedoc.github.io/helm-charts/pgp-public-key.asc
+      catalog.cattle.io/display-name: OpenThread Border Router
+      catalog.cattle.io/os: linux
+    apiVersion: v2
+    appVersion: v2026.12.0
+    created: "2026-12-29T16:09:48.9656985Z"
+    dependencies:
+    - name: common
+      repository: file://../common
+      version: 26.9.0
+    description: OpenThread Border Router (OTBR) connects a Thread network to the
+      host infrastructure network
+    digest: be3acfe20034cc6b905a5fe415b595f6167ca61de17945e9217577214a141aec
+    home: https://github.com/retsamedoc/helm-charts/tree/main/charts/otbr
+    icon: https://retsamedoc.github.io/helm-charts/logos/otbr.png
+    keywords:
+    - otbr
+    - openthread
+    - thread
+    - border-router
+    kubeVersion: '>=1.31.0-0'
+    maintainers:
+    - email: retsamedoc@digitalactionsproject.org
+      name: retsamedoc
+    name: otbr
+    sources:
+    - https://github.com/openthread/ot-br-posix
+    urls:
+    - otbr-26.12.0.tgz
+    version: 26.12.0
+  - annotations:
+      artifacthub.io/changes: |-
         - kind: added
           description: Initial chart
       artifacthub.io/links: |
@@ -1048,4 +1097,4 @@ entries:
     urls:
     - https://github.com/retsamedoc/helm-charts/releases/download/weatherflow2mqtt-0.1.2/weatherflow2mqtt-0.1.2.tgz
     version: 0.1.2
-generated: "2026-11-22T05:28:36.637685115Z"
+generated: "2026-12-29T16:09:49.786577091Z"
