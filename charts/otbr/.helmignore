@@ -18,5 +18,3 @@
 OWNERS
 *.gotmpl
 ci/
-app-readme.md
-questions.yaml
